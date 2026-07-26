@@ -1,7 +1,7 @@
 // components/WeatherWidget.tsx
 'use client';
 
-import { Sun, Cloud, CloudRain, CloudSnow, CloudFog, CloudLightning, Wind } from 'lucide-react';
+import { Sun, Cloud, CloudRain, CloudSnow, CloudFog, CloudLightning, Wind, Sunrise, Sunset } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -38,6 +38,14 @@ const CONDITION_LABEL: Record<WeatherCondition, string> = {
   snow: 'Снег',
   storm: 'Гроза',
 };
+
+function formatTime(iso: string | null): string | null {
+  if (!iso) return null;
+  // sunrise/sunset приходят уже в локальной TZ локации (timezone=auto на бэкенде),
+  // поэтому просто берём часы:минуты как есть, без доп. конвертации.
+  const match = iso.match(/T(\d{2}:\d{2})/);
+  return match ? match[1] : null;
+}
 
 export function WeatherWidget({
   lat,
@@ -88,6 +96,9 @@ export function WeatherWidget({
     null
   );
 
+  const sunriseTime = formatTime(data.sunrise);
+  const sunsetTime = formatTime(data.sunset);
+
   if (variant === 'compact') {
     return (
       <div className={cn('flex items-center gap-2 rounded-lg border bg-card px-3 py-1.5', className)}>
@@ -134,6 +145,16 @@ export function WeatherWidget({
             <Wind className="h-3.5 w-3.5" /> ветер до {Math.round(data.windSpeedMaxKmh)} км/ч
           </span>
           <span>осадки: {data.precipitationSumMm.toFixed(1)} мм</span>
+          {sunriseTime && (
+            <span className="flex items-center gap-1">
+              <Sunrise className="h-3.5 w-3.5" /> {sunriseTime}
+            </span>
+          )}
+          {sunsetTime && (
+            <span className="flex items-center gap-1">
+              <Sunset className="h-3.5 w-3.5" /> {sunsetTime}
+            </span>
+          )}
           {data.source === 'cache' && <span>· данные из офлайн-кэша</span>}
         </div>
 

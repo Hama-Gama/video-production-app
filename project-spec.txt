@@ -94,6 +94,9 @@ showreel-hub/
 │   │   │   ├── page.tsx
 │   │   │   ├── actions.ts           # Server Actions: createScene, upsertSceneVersion, assignPartner, ...
 │   │   │   └── [sceneId]/page.tsx
+│   │   ├── storage/
+│   │   │   ├── page.tsx             # ✅ готово — калькулятор объёма хранения
+│   │   │   └── actions.ts           # ✅ готово — профили камеры/аудио, конфиг смены, мостик в expenses
 │   │   ├── team/
 │   │   │   ├── page.tsx
 │   │   │   └── [memberId]/page.tsx
@@ -159,6 +162,12 @@ showreel-hub/
 │   │   └── ClickToCall.tsx
 │   ├── weather/
 │   │   └── WeatherWidget.tsx          # ✅ готово (лежит в components/, не components/weather/ — см. примечание ниже)
+│   ├── storage/
+│   │   ├── CameraProfileManager.tsx   # ✅ готово
+│   │   ├── AudioProfileManager.tsx    # ✅ готово — свёрнуто по умолчанию, функция опциональная
+│   │   ├── StorageCalculatorWidget.tsx # ✅ готово — интерактивный "что если", ничего не сохраняет
+│   │   ├── ShootingDayStorageForm.tsx # ✅ готово — плановая конфигурация смены
+│   │   └── ProjectStorageSummary.tsx  # ✅ готово — таблица по проекту + резервирование ×3 + "в бюджет"
 │   └── shared/
 │       ├── OfflineIndicator.tsx
 │       └── DarkModeToggle.tsx
@@ -180,9 +189,17 @@ showreel-hub/
 │   ├── maps/
 │   │   └── generateDeepLinks.ts
 │   ├── weather.ts                     # ✅ готово — типы, mapWeatherCodeToCondition(), buildWarnings()
+│   ├── storage/
+│   │   └── calculateStorage.ts        # ✅ готово — чистые функции расчёта объёма (без БД)
 │   ├── hooks/
 │   │   ├── useWeather.ts              # ✅ готово
 │   │   ├── useSceneMatrix.ts          # ✅ готово
+│   │   ├── useTeamMembersLite.ts      # ✅ готово — узкий хук для выбора партнёра (не путать с полным useTeamMembers.ts, День 11)
+│   │   ├── useLanguages.ts            # ✅ готово — конфигурируемый список языков из таблицы languages
+│   │   ├── useCameraProfiles.ts       # ✅ готово
+│   │   ├── useAudioProfiles.ts        # ✅ готово
+│   │   ├── useShootingDaysLite.ts     # ✅ готово — узкий хук списка смен (полный календарь — День 10)
+│   │   ├── useShootingDayStorageConfigs.ts # ✅ готово
 │   │   ├── useTeamMembers.ts
 │   │   ├── useBudget.ts
 │   │   └── useOfflineSync.ts
@@ -191,19 +208,24 @@ showreel-hub/
 ├── types/
 │   ├── database.types.ts
 │   ├── scene.ts                       # ✅ готово
+│   ├── storage.ts                     # ✅ готово
 │   ├── team.ts
 │   └── budget.ts
 │
 ├── supabase/
 │   └── migrations/
-│       ├── 001_init_schema.sql        # ✅ накатано
-│       └── 002_add_weather_fields.sql # ✅ накатано
+│       ├── 000_reset_and_rebuild.sql     # ✅ накатано — финальный сброс + пересборка по этому документу
+│       ├── 003_weather_snapshot_fix.sql  # ✅ накатано — payload jsonb + sunrise/sunset + unique(event_id)
+│       ├── 004_configurable_languages.sql # ✅ накатано — таблица languages вместо CHECK-констрейнта
+│       └── 005_storage_calculator.sql     # ✅ накатано — калькулятор объёма + card_foreign в expenses
 │
 ├── .env.local.example                 # ✅ готово
 ├── next.config.ts
 ├── tailwind.config.ts
 └── .env.local
 ```
+
+> ⚠️ **Про нумерацию миграций:** файлы `001_init_schema.sql` и `002_add_weather_fields.sql` (из ранних дней) **устарели и не используются** — их полностью заменил `000_reset_and_rebuild.sql`, который дропнул старую схему и пересоздал всё заново в точном соответствии с этим документом (раздел 4). Если они всё ещё лежат в папке проекта — можно удалить, накатывать их больше не нужно и нельзя (упадут на уже изменённых таблицах).
 
 > 📌 **Примечание по хукам:** все React Query хуки живут в `lib/hooks/`, а не в отдельной корневой папке `hooks/` — так уже сложилось с `useWeather.ts`, и `useSceneMatrix.ts` сделан по той же конвенции. Если в будущем создаётся новый хук — по умолчанию кладём в `lib/hooks/`.
 
@@ -307,7 +329,7 @@ create table scenes (
 create table scene_language_versions (
   id uuid primary key default gen_random_uuid(),
   scene_id uuid not null references scenes(id) on delete cascade,
-  language text not null check (language in ('RU', 'KZ', 'EN', 'KR')),
+  language text not null references languages(code),  -- см. 4.4.1, было check (... in ('RU','KZ','EN','KR'))
   text_content text,
   partner_id uuid references team_members(id),
   unique(scene_id, language)
@@ -315,6 +337,25 @@ create table scene_language_versions (
 ```
 
 `scenes` — контейнер сцены (номер, локация). `scene_language_versions` — реальная рабочая единица: одна строка на пару (сцена, язык), с собственным `partner_id`. Лид-актёр всегда один и тот же (не хардкодится отдельным полем), партнёр меняется по языковой версии.
+
+#### 4.4.1 `languages` — конфигурируемый список языков проекта
+
+```sql
+create table languages (
+  code        text primary key,   -- 'RU', 'EN', ... — короткий код, используется как FK
+  label       text not null,      -- человекочитаемое имя для UI
+  sort_order  int not null default 0,
+  created_at  timestamptz not null default now()
+);
+
+insert into languages (code, label, sort_order) values
+  ('RU', 'Русский', 1),
+  ('KZ', 'Қазақша', 2),
+  ('EN', 'English', 3),
+  ('KR', '한국어', 4);
+```
+
+**Почему так:** изначально языки были захардкожены в трёх местах — CHECK-констрейнт в SQL, `type Language = 'RU'|'KZ'|'EN'|'KR'` в `types/scene.ts`, и цветовой маппинг в `LanguageBadge.tsx`. Для реюза кода в новых проектах (в т.ч. однoязычных) это означало правки в трёх файлах + миграцию на каждый новый набор языков. Теперь язык — данные, а не тип: `useLanguages()` читает список из таблицы, `SceneMatrixTable` строит колонки динамически по нему, `LanguageBadge` генерирует цвет детерминированно по хэшу кода (циклически по фиксированной палитре), а не по хардкод-маппингу. Смена набора языков для нового проекта = `INSERT`/`DELETE` строк в `languages`, без единой правки кода. Миграция: `004_configurable_languages.sql`.
 
 ### 4.5 Задачи и Smart Sort
 
@@ -347,7 +388,7 @@ create table calendar_events (
   title text not null,
   event_date date not null,
   event_type text not null check (event_type in ('shooting_day', 'milestone', 'task_deadline')),
-  language text check (language in ('RU', 'KZ', 'EN', 'KR')),
+  language text references languages(code),  -- было check (... in ('RU','KZ','EN','KR')), см. 4.4.1
   partner_id uuid references team_members(id),
 
   -- геоданные локации (добавлено под погодный модуль, но нужны и для карт/навигации)
@@ -359,15 +400,17 @@ create table calendar_events (
 create table weather_snapshots (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references calendar_events(id) on delete cascade,
-  temperature numeric,
-  weather_code int,          -- код состояния погоды (солнце/дождь/снег/ветер)
-  wind_speed numeric,
-  precipitation numeric,
-  fetched_at timestamptz not null default now()
+  payload jsonb not null default '{}'::jsonb,  -- весь NormalizedWeather целиком
+  fetched_at timestamptz not null default now(),
+  unique(event_id)                              -- один снапшот на событие, upsert перезаписывает
 );
 ```
 
 `weather_snapshots` — кэш последнего прогноза по каждому съёмочному дню. Ключевое назначение: офлайн-режим. Если PWA открывается в горах без сети, приложение показывает последний известный снапшот, а не пустой экран.
+
+**Исправление (после ревью погодного модуля):** изначально таблица была спроектирована с плоскими колонками (`temperature`, `weather_code`, `wind_speed`, `precipitation`), но этого недостаточно — `WeatherWidget` показывает диапазон `tempMin/tempMax`, порывы ветра и текстовые предупреждения (`buildWarnings()`), которые в плоские колонки не помещаются. Перешли на `payload jsonb` — весь объект `NormalizedWeather` (включая `sunrise`/`sunset`, добавленные по итогам того же ревью) сохраняется целиком, один источник правды вместо лоссово усечённого. Миграция: `003_weather_snapshot_fix.sql`.
+
+**Стратегия инвалидации:** для дат в будущем — live-запрос к Open-Meteo с revalidate 30 минут. Для дат, которые уже прошли — live-запрос вообще не делается (погода в прошлом не меняется), сразу отдаётся кэш как архив.
 
 ### 4.7 Финансовый хаб
 
@@ -411,6 +454,63 @@ bucket: avatars
   - write только через service_role / signed upload URL
 ```
 
+### 4.10 Расчёт объёма хранения отснятого материала (вне исходного плана)
+
+```sql
+-- card_foreign: облачные подписки (Backblaze/Wasabi и т.п.) — иностранная
+-- карта в валюте, не Kaspi-перевод по номеру телефона и не наличные.
+alter table expenses
+  add constraint expenses_payment_method_check
+  check (payment_method in ('kaspi', 'cash', 'card_foreign'));
+
+-- Профили камеры/кодека — ПУСТО по умолчанию, без готовых цифр битрейта
+-- (сильно зависит от модели/прошивки/настроек сжатия — заполняет пользователь).
+create table camera_recording_profiles (
+  id uuid primary key default gen_random_uuid(),
+  camera_model text not null,
+  resolution text not null,
+  fps int not null,
+  codec text not null,
+  bitrate_mbps numeric not null,  -- мегабит/с, не мегабайт!
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- Аудио-профили — опциональная функция, нужна редко.
+create table audio_recording_profiles (
+  id uuid primary key default gen_random_uuid(),
+  recorder_model text not null,
+  mic_model text,
+  bitrate_mbps numeric not null,
+  notes text,
+  created_at timestamptz not null default now()
+);
+
+-- Плановая конфигурация расчёта на конкретную съёмочную смену.
+create table shooting_day_storage_configs (
+  id uuid primary key default gen_random_uuid(),
+  calendar_event_id uuid not null references calendar_events(id) on delete cascade,
+  camera_profile_id uuid not null references camera_recording_profiles(id),
+  avg_take_duration_sec numeric not null,
+  expected_take_count int not null default 5,
+  audio_enabled boolean not null default false,
+  audio_profile_id uuid references audio_recording_profiles(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique(calendar_event_id)
+);
+```
+
+**Логика расчёта** (`lib/storage/calculateStorage.ts`, чистые функции без БД): `размер (ГБ) = битрейт(Мбит/с) × секунды / 8000` (десятичный ГБ = 10⁹ байт, как считают облачные провайдеры). Гипотетические сценарии ("а если 12 дублей?") считаются на лету в `StorageCalculatorWidget.tsx` без сохранения — сохраняется только рабочая оценка (`expected_take_count`) для сводки по проекту.
+
+**Резервирование:** 2 внешних диска (полные копии) + 1 копия в облаке = провижининг капасити считается как `уникальный_объём × 3` (`REDUNDANCY_COPIES`). Облачная копия — это ⅓ от общего провижининга, именно от неё считается оценочная стоимость подписки (Backblaze/Wasabi и т.п.).
+
+**Интеграция с Финансовым Хабом:** `createCloudStorageExpense()` в `app/(admin)/storage/actions.ts` пишет прямо в `expenses` (категория "Облачное хранение", `payment_method = 'card_foreign'`) — это забегание вперёд полноценного Дня 7-8 UI бюджета (по аналогии с тем, как погодный модуль был сделан раньше своего дня), но нужный write-путь уже нужен сейчас.
+
+**Разовая ручная настройка:** таблицы `camera_recording_profiles`/`audio_recording_profiles` создаются пустыми — профили камеры/аудио добавляются через UI (`/storage`) самостоятельно, готовых цифр битрейта в системе нет намеренно.
+
+Миграция: `005_storage_calculator.sql`.
+
 ---
 
 ## 5. Ключевые архитектурные решения (сводка, чтобы не забыть)
@@ -433,7 +533,12 @@ bucket: avatars
 16. **Проект без `src/`, Next.js 16 → `proxy.ts` вместо `middleware.ts`.** Файл лежит в корне репозитория (рядом с `app/`, `public/`), экспортирует функцию `proxy()`, а не `middleware()`. Matcher намеренно исключает `/invite/*`, `/api/weather`, `/api/telegram/*` — у них своя, не-Auth-based логика доступа, смешивать с сессионным гардом админки нельзя.
 17. **Два разных Supabase-клиента для двух разных моделей доступа.** (а) `service_role` (используется inline в `app/api/weather/route.ts` и будет использоваться в `/api/tokens/*`) — обходит RLS полностью, оправдано только там, где логика доступа процедурная (revoke/reset/verify), а не ролевая. (б) `lib/supabase/client.ts` + `lib/supabase/server.ts` — работают под сессией самого админа, RLS `is_admin()` проверяется по-настоящему на каждый запрос. Все обычные CRUD-операции админки (сцены, команда, бюджет, задачи) должны идти через вариант (б); `service_role` — точечное исключение, не default.
 18. **Admin-логин — email+пароль через Supabase Auth, без magic link** (осознанно, чтобы не тянуть SMTP-провайдера ради одного пользователя на раннем этапе). После успешного `signInWithPassword` Server Action **дополнительно** проверяет наличие записи в `admin_users` и разлогинивает, если её нет — это defense-in-depth поверх RLS: даже валидный Supabase Auth пользователь без строки в `admin_users` не должен восприниматься как "залогиненный админ" интерфейсом.
-19. **`proxy.ts` защищает только `(admin)`-сегмент** (`/scenes`, `/team`, `/budget`, `/tasks`, `/callsheets`) редиректом на `/login?redirectTo=...` для незалогиненных. Не подменяет RLS — это optimistic-check на уровне запроса (быстрый редирект до рендера страницы), финальная защита данных всегда на уровне БД (`is_admin()`).
+19. **`proxy.ts` защищает только `(admin)`-сегмент** (`/scenes`, `/team`, `/budget`, `/tasks`, `/callsheets`, `/storage`) редиректом на `/login?redirectTo=...` для незалогиненных. Не подменяет RLS — это optimistic-check на уровне запроса (быстрый редирект до рендера страницы), финальная защита данных всегда на уровне БД (`is_admin()`).
+20. **`weather_snapshots` хранит `payload jsonb`, а не плоские колонки.** Первая версия таблицы (`temperature`, `weather_code`, `wind_speed`, `precipitation`) была лоссовой — не вмещала диапазон temp min/max, порывы ветра и текстовые предупреждения, которые показывает `WeatherWidget`. Исправлено в `003_weather_snapshot_fix.sql`: один `payload jsonb` = весь `NormalizedWeather`, плюс `unique(event_id)` (раньше кэш мог плодить дубли строк вместо перезаписи). Заодно добавлены `sunrise`/`sunset` — важнее температуры для оператора/гаффера при планировании режимного света. Для дат в прошлом `/api/weather` больше не делает live-запрос к Open-Meteo вообще — погода в прошлом не меняется, отдаётся кэш как архив.
+21. **`lib/supabase/admin.ts` — общий `service_role`-клиент**, вынесенный из `/api/weather/route.ts` в переиспользуемый хелпер (используется также в `/api/tokens/*`). Не плодим одинаковый inline-код `createClient(..., SERVICE_ROLE_KEY)` в каждом Route Handler по отдельности.
+22. **`lib/auth/requireAdmin.ts` — обязательный guard для admin-only Route Handlers.** `proxy.ts` матчит и защищает только конкретные **страницы** `(admin)`-сегмента, но не `/api/*` — поэтому `/api/tokens/revoke` и `/api/tokens/generate` сами проверяют сессию + `admin_users` внутри хендлера. Без этой проверки они были бы доступны без всякой авторизации кому угодно, кто узнает URL.
+23. **Список языков — данные (`languages`), а не тип/enum/CHECK.** Изначально RU/KZ/EN/KR были захардкожены в трёх местах (SQL CHECK, TS union-тип, цветовой маппинг в компоненте) — что создавало риск путаницы при переиспользовании кода в новом проекте с другим набором языков (в т.ч. однoязычном). Теперь `language` — FK на `languages(code)`, UI строит колонки динамически через `useLanguages()`, а цвет бейджа генерируется детерминированным хэшем кода вместо хардкод-палитры на 4 значения. Смена языков для нового проекта = правка данных, не кода.
+24. **Расчёт хранения: битрейт всегда в Мбит/с, профили камеры/аудио — пустые по умолчанию.** Точные цифры сжатия сильно зависят от конкретной модели/прошивки, поэтому система не хранит "готовых" значений — пользователь вводит свои, с явной пометкой "сверьте с документацией камеры". Резервирование (2 диска + 1 облако) считается как единый множитель `×3` от уникального объёма (`REDUNDANCY_COPIES`), а не как три отдельных повторных расчёта.
 
 ---
 
@@ -493,10 +598,14 @@ bucket: avatars
 
 ### ✅ Уже сделано (сверх графика)
 
-- **Дни 1-2:** инициализация проекта, полная SQL-миграция (`001_init_schema`) — `admin_users` + `is_admin()`, `team_members`, `access_logs`, `scenes`, `scene_language_versions`, `tasks` (+ smart sort view), `expenses` (+ financial summary view), RLS.
-- **Погодный модуль (вне исходного плана):** `002_add_weather_fields` — добавлены `lat/lon/location_name` в `calendar_events`, таблица `weather_snapshots`, Route Handler `/api/weather`, `lib/weather.ts`, `lib/hooks/useWeather.ts`, `components/WeatherWidget.tsx` (режимы compact/full), `components/providers.tsx` (React Query), `.env.local.example`.
+- **Дни 1-2 (пересобраны):** база данных полностью пересоздана скриптом `000_reset_and_rebuild.sql` в точном соответствии с разделом 4 этого документа — `admin_users` + `is_admin()`, `team_members` (с Kaspi-полями), `access_logs`, `scenes`/`scene_language_versions` (`code`/`text_content`), `tasks` (+ `v_tasks_smart_sort`), `calendar_events`/`weather_snapshots`, `expenses` (+ `v_financial_summary`), RLS на всех таблицах. Ранние `001_init_schema.sql`/`002_add_weather_fields.sql` устарели, см. предупреждение в разделе 3.
+- **Погодный модуль:** Route Handler `/api/weather`, `lib/weather.ts`, `lib/hooks/useWeather.ts`, `components/WeatherWidget.tsx` (режимы compact/full), `components/providers.tsx` (React Query), `.env.local.example`. **Исправлен `003_weather_snapshot_fix.sql`** — `weather_snapshots` перешла на `payload jsonb` + `unique(event_id)`, добавлены `sunrise`/`sunset` в запрос и в UI (см. раздел 5, п.20).
 - **День 3:** `lib/supabase/client.ts` + `lib/supabase/server.ts` (два разных клиента, см. раздел 5 п.17), `types/scene.ts`, `lib/hooks/useSceneMatrix.ts`, `app/(admin)/scenes/actions.ts` (`createScene`, `updateSceneOrder`, `deleteScene`, `upsertSceneVersion`, `assignPartner`).
-- **День 3.5 (новое, вне исходного плана):** `proxy.ts` (продление сессии + guard `(admin)`-роутов), `app/(admin)/login/page.tsx` + `actions.ts` (email+пароль через Supabase Auth, проверка `admin_users` после логина). **Требует разовой ручной настройки — см. раздел 8.1.**
+- **День 3.5:** `proxy.ts` (продление сессии + guard `(admin)`-роутов), `app/(admin)/login/page.tsx` + `actions.ts` (email+пароль через Supabase Auth, проверка `admin_users` после логина). Требует разовой ручной настройки — см. раздел 8.1.
+- **День 4:** `components/scenes/LanguageBadge.tsx`, `components/scenes/SceneMatrixTable.tsx`, `lib/hooks/useTeamMembersLite.ts` (узкий хук для выбора партнёра — не путать с полноценным `useTeamMembers.ts` из Дня 11), `app/(admin)/scenes/page.tsx`. `<Toaster />` из `sonner` подключён в `app/layout.tsx`.
+- **День 5 (в процессе):** `lib/supabase/admin.ts` (общий `service_role`-клиент, вынесен из `/api/weather` в переиспользуемый хелпер), `lib/auth/requireAdmin.ts` (guard для admin-only Route Handlers — `proxy.ts` не защищает `/api/*`, поэтому проверка обязана быть внутри самого хендлера), `lib/tokens/generateSecureToken.ts`, `app/api/tokens/verify/route.ts` (публичный, `service_role`, GET для модалки "Это вы?" + POST для confirmed/denied), `app/api/tokens/revoke/route.ts` (admin-only). **Ещё не сделано:** `app/api/tokens/generate/route.ts` ("Reset & Regenerate Link" — статус обратно в 🟡 pending + новый токен).
+- **Рефакторинг: конфигурируемые языки (вне нумерации дней).** `004_configurable_languages.sql` — новая таблица `languages`, `scene_language_versions.language`/`calendar_events.language` переведены с CHECK на FK. `lib/hooks/useLanguages.ts` (новый), `types/scene.ts` (`Language` теперь `string`, убран хардкод-массив `LANGUAGES`), `components/scenes/LanguageBadge.tsx` (цвет по хэшу кода вместо маппинга на 4 значения), `components/scenes/SceneMatrixTable.tsx` (колонки строятся из `useLanguages()`), `app/(admin)/scenes/actions.ts` (валидация языка — просто непустая строка, реальная проверка через FK в БД с человекочитаемым сообщением при нарушении).
+- **Модуль расчёта хранения (вне нумерации дней, `/storage`).** `005_storage_calculator.sql` — `camera_recording_profiles`, `audio_recording_profiles` (пустые по умолчанию), `shooting_day_storage_configs`, плюс `card_foreign` в `expenses.payment_method`. `lib/storage/calculateStorage.ts` (чистый расчёт), хуки `useCameraProfiles`/`useAudioProfiles`/`useShootingDaysLite`/`useShootingDayStorageConfigs`, компоненты `CameraProfileManager`/`AudioProfileManager`/`StorageCalculatorWidget`/`ShootingDayStorageForm`/`ProjectStorageSummary`, `app/(admin)/storage/page.tsx` + `actions.ts` (включая `createCloudStorageExpense` — забегание в Финансовый Хаб). `/storage` добавлен в защищённые роуты `proxy.ts`.
 
 ### 8.1 Разовая ручная настройка (сделать один раз, до первого запуска админки)
 
@@ -512,7 +621,7 @@ bucket: avatars
 | День | Задача | Примечания с учётом изменений |
 |---|---|---|
 | **4** | `SceneMatrixTable.tsx` + `LanguageBadge.tsx` | использует уже готовый `useSceneMatrix()` и Server Actions из Дня 3 |
-| **5** | `/api/tokens/generate`, `/verify`, `/revoke` | упрощено — таблица токенов не нужна, работаем с полем `secure_token`; клиент — `service_role` (не `lib/supabase/server.ts`), см. раздел 5 п.17 |
+| **5** | `/api/tokens/generate`, `/verify`, `/revoke` | `verify` и `revoke` готовы; `generate` ещё нет. `verify` — `service_role` (публичный, без Auth-сессии); `revoke`/`generate` — `service_role` + обязательный `requireAdmin()` guard внутри хендлера (см. раздел 5 п.17, 22) |
 | **6** | Identity Modal + **ProfileCompletionForm.tsx** (сбор контактов: телефон, email обязательны; WhatsApp, Telegram — опционально; аватар через Storage) | без изменений |
 | **6.5** | Блок Kaspi в форме (условный рендер по `kaspi_enabled`, переключатель "свой/чужой номер", zod-валидация) | без изменений |
 | **7** | `v_financial_summary` + `useBudget.ts` | без изменений, данные Kaspi уже в team_members |
