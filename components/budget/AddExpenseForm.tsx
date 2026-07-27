@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { createExpense } from '@/app/(admin)/budget/actions';
+import { useTeamMembersLite } from '@/lib/hooks/useTeamMembersLite';
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   kaspi: 'Kaspi Gold',
@@ -18,13 +19,18 @@ const PAYMENT_METHOD_LABELS: Record<string, string> = {
   card_foreign: 'Иностранная карта',
 };
 
+const NO_MEMBER = '__none__';
+
 export function AddExpenseForm() {
   const queryClient = useQueryClient();
+  const { data: teamMembers } = useTeamMembersLite();
+
   const [category, setCategory] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'kaspi' | 'cash' | 'card_foreign'>('kaspi');
   const [currency, setCurrency] = useState<'KZT' | 'USD'>('KZT');
   const [plannedAmount, setPlannedAmount] = useState('');
   const [note, setNote] = useState('');
+  const [memberId, setMemberId] = useState(NO_MEMBER);
   const [submitting, setSubmitting] = useState(false);
 
   // Иностранная карта почти всегда означает валютный платёж — подставляем
@@ -50,6 +56,7 @@ export function AddExpenseForm() {
       planned_amount: Number(plannedAmount),
       actual_amount: 0,
       note: note.trim() || null,
+      related_team_member_id: memberId !== NO_MEMBER ? memberId : null,
     });
     setSubmitting(false);
 
@@ -62,7 +69,10 @@ export function AddExpenseForm() {
     setCategory('');
     setPlannedAmount('');
     setNote('');
+    setMemberId(NO_MEMBER);
     queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['kaspi-payouts'] });
   }
 
   return (
@@ -116,6 +126,27 @@ export function AddExpenseForm() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          {/* Опционально: если статья — гонорар/аванс конкретному человеку,
+              привязка к нему нужна, чтобы он попал в список "кому перевести
+              через Kaspi" (PaymentMethodSplit.tsx). Для аренды техники,
+              локации и т.п. привязка не нужна. */}
+          <div className="flex flex-col gap-1.5">
+            <Label>Участник команды (если это гонорар/аванс, необязательно)</Label>
+            <Select value={memberId} onValueChange={setMemberId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Не привязано" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NO_MEMBER}>Не привязано</SelectItem>
+                {teamMembers?.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.full_name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="flex flex-col gap-1.5">

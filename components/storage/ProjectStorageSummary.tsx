@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -19,6 +20,7 @@ import { createCloudStorageExpense } from '@/app/(admin)/storage/actions';
 
 export function ProjectStorageSummary() {
   const { data: configs, isLoading } = useShootingDayStorageConfigs();
+  const queryClient = useQueryClient();
   const [costPerTbPerMonth, setCostPerTbPerMonth] = useState('6');
   const [months, setMonths] = useState('3');
   const [addingExpense, setAddingExpense] = useState(false);
@@ -57,6 +59,8 @@ export function ProjectStorageSummary() {
       return;
     }
     toast.success('Добавлено в Финансовый Хаб (категория расходов)');
+    queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
   }
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Загрузка…</p>;

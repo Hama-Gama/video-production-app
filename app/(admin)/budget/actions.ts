@@ -14,6 +14,9 @@ const expenseSchema = z.object({
   planned_amount: z.coerce.number().nonnegative().default(0),
   actual_amount: z.coerce.number().nonnegative().default(0),
   note: z.string().optional().nullable(),
+  // Привязка к конкретному участнику команды — нужна для списка "кому
+  // перевести через Kaspi" (см. lib/hooks/useKaspiPayouts.ts, День 8).
+  related_team_member_id: z.string().uuid().nullable().optional(),
 });
 
 // Общий экшен — используется и формой добавления статьи в /budget,

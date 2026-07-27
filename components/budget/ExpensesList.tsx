@@ -34,6 +34,7 @@ export function ExpensesList() {
     }
     toast.success('Удалено');
     queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    queryClient.invalidateQueries({ queryKey: ['financial-summary'] });
   }
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Загрузка…</p>;
