@@ -2,6 +2,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { CheckCircle2 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -126,6 +127,9 @@ export function ProfileCompletionForm({ token, member }: { token: string; member
           <p className="text-sm text-muted-foreground">
             Профиль сохранён. Продюсер получит уведомление, что вы подтвердили данные.
           </p>
+          <Button asChild variant="outline" size="sm" className="mt-2">
+            <Link href={`/invite/${token}/team`}>Посмотреть команду проекта</Link>
+          </Button>
         </CardContent>
       </Card>
     );

@@ -41,7 +41,8 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname.startsWith('/budget') ||
     request.nextUrl.pathname.startsWith('/tasks') ||
     request.nextUrl.pathname.startsWith('/callsheets') ||
-    request.nextUrl.pathname.startsWith('/storage');
+    request.nextUrl.pathname.startsWith('/storage') ||
+    request.nextUrl.pathname.startsWith('/calendar');
 
   if (isAdminRoute && !user) {
     const loginUrl = new URL('/login', request.url);
