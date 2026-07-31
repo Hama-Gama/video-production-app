@@ -5,6 +5,7 @@ import { LanguageBadge } from '@/components/scenes/LanguageBadge'
 import { TeamRosterList } from '@/components/team/TeamRosterList'
 import type { CalendarEventWithPartner } from '@/types/calendar'
 import { CallSheetPdfButton } from './CallSheetPdfButton'
+import { CallSheetOfflineSync } from './CallSheetOfflineSync'
 
 interface CallSheetMobileViewProps {
 	event: CalendarEventWithPartner
@@ -21,6 +22,11 @@ export function CallSheetMobileView({
 }: CallSheetMobileViewProps) {
 	return (
 		<div className='mx-auto flex max-w-md flex-col gap-4 p-4'>
+			{/* Ничего не рендерит — только кладёт event в idb для офлайн-доступа
+			    позже (День 14, lib/offline/db.ts). Сам CallSheetMobileView
+			    остаётся Server Component'ом, это единственный клиентский лист. */}
+			<CallSheetOfflineSync event={event} />
+
 			<div className='flex flex-col gap-1'>
 				<p className='text-sm text-muted-foreground'>Вызывной лист</p>
 				<h1 className='text-xl font-semibold'>{event.title}</h1>
@@ -74,7 +80,6 @@ export function CallSheetMobileView({
 				</h2>
 				<TeamRosterList token={token} isAdmin={!token} />
 			</div>
-		</div>
 		</div>
 	)
 }
