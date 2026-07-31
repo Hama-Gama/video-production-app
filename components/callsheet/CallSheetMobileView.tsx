@@ -4,6 +4,7 @@ import { MapDeepLinks } from './MapDeepLinks'
 import { LanguageBadge } from '@/components/scenes/LanguageBadge'
 import { TeamRosterList } from '@/components/team/TeamRosterList'
 import type { CalendarEventWithPartner } from '@/types/calendar'
+import { CallSheetPdfButton } from './CallSheetPdfButton'
 
 interface CallSheetMobileViewProps {
 	event: CalendarEventWithPartner
@@ -46,6 +47,9 @@ export function CallSheetMobileView({
 				)}
 			</div>
 
+
+			<CallSheetPdfButton eventId={event.id} token={token} />
+
 			{event.lat != null && event.lon != null && (
 				<>
 					<WeatherWidget
@@ -55,12 +59,12 @@ export function CallSheetMobileView({
 						locationName={event.location_name}
 						eventId={event.id}
 						variant='full'
-					/>
+						/>
 					<MapDeepLinks
 						lat={event.lat}
 						lon={event.lon}
 						locationName={event.location_name}
-					/>
+						/>
 				</>
 			)}
 
@@ -70,6 +74,7 @@ export function CallSheetMobileView({
 				</h2>
 				<TeamRosterList token={token} isAdmin={!token} />
 			</div>
+		</div>
 		</div>
 	)
 }
