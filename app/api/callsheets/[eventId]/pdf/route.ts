@@ -1,4 +1,5 @@
 // app/api/callsheets/[eventId]/pdf/route.ts
+import React from 'react'
 import { NextRequest, NextResponse } from 'next/server'
 import { renderToBuffer } from '@react-pdf/renderer'
 import { getSupabaseAdmin } from '@/lib/supabase/admin'
@@ -92,7 +93,10 @@ export async function GET(
 		generatedAt: new Date().toISOString(),
 	}
 
-	const buffer = await renderToBuffer(<CallSheetDocument data={pdfData} />)
+	// Заменили JSX <CallSheetDocument data={pdfData} /> на React.createElement:
+	const buffer = await renderToBuffer(
+		React.createElement(CallSheetDocument, { data: pdfData }),
+	)
 
 	return new NextResponse(buffer, {
 		headers: {

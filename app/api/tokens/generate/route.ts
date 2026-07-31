@@ -7,11 +7,6 @@ import { generateSecureToken } from '@/lib/tokens/generateSecureToken';
 
 const bodySchema = z.object({ memberId: z.string().uuid() });
 
-// "Reset & Regenerate Link" в Admin Control Panel (раздел 7): если участник
-// случайно нажал "Нет, это не я" (или доступ был отозван по ошибке) —
-// админ очищает статус, получает новый secure_token, статус -> 🟡 pending,
-// участник может повторно пройти по (новой) ссылке. В отличие от /revoke,
-// это не наказание, а явное "дать ещё одну попытку".
 export async function POST(request: NextRequest) {
   const guard = await requireAdmin();
   if (guard.error) return guard.error;
